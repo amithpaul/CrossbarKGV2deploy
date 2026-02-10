@@ -1,0 +1,47 @@
+services:
+  # Service 1: The One-Time Importer
+  neo4j-import:
+    image: neo4j:4.4-enterprise
+    container_name: neo4j-import
+    environment:
+      NEO4J_ACCEPT_LICENSE_AGREEMENT: "yes"
+    volumes:
+      # Shared storage for the database data
+      - neo4j-data:/data
+      # Mount your script
+      - ./scripts/import.sh:/import.sh
+      # Mount your source CSV folder
+      - ./crossbar_all_organisms_admin_import_call:/import
+    entrypoint: ["/bin/bash", "/import.sh"]
+
+  # Service 2: The Running Database Server
+  neo4j:
+    image: neo4j:4.4-enterprise
+    container_name: neo4j
+    environment:
+      NEO4J_ACCEPT_LICENSE_AGREEMENT: "yes"
+      # Disable authentication for local testing (change to "true" for production)
+      NEO4J_dbms_security_auth__enabled: "false"
+      # Point to the database we just imported
+      NEO4J_dbms_default__database: "neo4j"
+
+      # --- ADDED FOR APOC SUPPORT ---
+      # 1. Download and install the APOC plugin
+      NEO4J_PLUGINS: '["apoc"]'
+      # 2. Allow APOC to execute low-level operations (required for apoc.meta.data)
+      NEO4J_dbms_security_procedures_unrestricted: "apoc.*"
+      # ------------------------------
+
+    ports:
+      - "8474:7474" # HTTP Browser
+      - "8687:7687" # Bolt (Code access)
+    volumes:
+      # Mount the SAME volume so it sees the imported data
+      - neo4j-data:/data
+    # CRITICAL: Waits for import to finish successfully before starting
+    depends_on:
+      neo4j-import:
+        condition: service_completed_successfully
+
+volumes:
+  neo4j-data:
